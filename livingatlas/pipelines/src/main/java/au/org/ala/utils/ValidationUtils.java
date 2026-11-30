@@ -21,7 +21,6 @@ import org.apache.hadoop.fs.Path;
 import org.gbif.dwc.terms.Term;
 import org.gbif.pipelines.common.PipelinesException;
 import org.gbif.pipelines.common.beam.options.InterpretationPipelineOptions;
-import org.gbif.pipelines.common.beam.utils.PathBuilder;
 import org.gbif.pipelines.core.factory.FileSystemFactory;
 import org.gbif.pipelines.core.pojo.HdfsConfigs;
 import org.gbif.pipelines.core.utils.ModelUtils;
@@ -459,28 +458,5 @@ public class ValidationUtils {
       log.error(e.getMessage(), e);
     }
     return verbatimAvroAvailable;
-  }
-
-  /**
-   * Checks that verbatim avro is present using the inputPath value of options.
-   *
-   * @return true if verbatim avro is available
-   */
-  public static boolean isInterpretedMultimediaAvroAvailable(
-      InterpretationPipelineOptions options) {
-    boolean multimediaAvroAvailable = false;
-    try {
-      FileSystem fs =
-          FileSystemFactory.getInstance(
-                  HdfsConfigs.create(options.getHdfsSiteConfig(), options.getCoreSiteConfig()))
-              .getFs(options.getInputPath());
-
-      String path = PathBuilder.buildDatasetAttemptPath(options, "multimedia", true);
-
-      multimediaAvroAvailable = ALAFsUtils.exists(fs, path);
-    } catch (Exception e) {
-      log.error(e.getMessage(), e);
-    }
-    return multimediaAvroAvailable;
   }
 }

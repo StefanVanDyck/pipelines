@@ -102,11 +102,6 @@ public class ImageServiceSyncPipeline {
    */
   public static void run(ImageServicePipelineOptions options) throws IOException {
 
-    if (ValidationUtils.isInterpretedMultimediaAvroAvailable(options)) {
-      log.warn("No interpreted multimedia output for {} available", options.getDatasetId());
-      return;
-    }
-
     FileSystem fs =
         FileSystemFactory.getInstance(
                 HdfsConfigs.create(options.getHdfsSiteConfig(), options.getCoreSiteConfig()))
@@ -456,6 +451,9 @@ public class ImageServiceSyncPipeline {
             "export.csv.gz");
     FileSystem fs = FileSystemFactory.getInstance(hdfsConfigs).getFs(options.getInputPath());
 
+    // Delete any previous export first: overwriting it in place leaves S3A holding the old ETag,
+    // so the subsequent read fails with RemoteFileChangedException (HTTP 412).
+    fs.delete(new Path(hdfsPath), false);
     fs.copyFromLocalFile(new Path(filePath), new Path(hdfsPath));
 
     // delete the original download to avoid clogging up the local file system
