@@ -2,6 +2,7 @@ package au.org.ala.pipelines.beam;
 
 import au.org.ala.pipelines.options.DwcaToVerbatimPipelineOptions;
 import au.org.ala.pipelines.util.VersionInfo;
+import au.org.ala.utils.ALAFsUtils;
 import au.org.ala.utils.ArchiveUtils;
 import au.org.ala.utils.CombinedYamlConfiguration;
 import au.org.ala.utils.ValidationUtils;
@@ -46,6 +47,10 @@ public class ALADwcaToVerbatimPipeline {
   }
 
   public static void run(DwcaToVerbatimPipelineOptions options) throws Exception {
+
+    ALAFsUtils.deleteStaleBeamTempDirs(
+        HdfsConfigs.create(options.getHdfsSiteConfig(), options.getCoreSiteConfig()),
+        String.join("/", options.getTargetPath(), options.getDatasetId()));
 
     MDC.put("datasetKey", options.getDatasetId());
     MDC.put("attempt", options.getAttempt().toString());

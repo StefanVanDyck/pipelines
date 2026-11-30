@@ -8,6 +8,7 @@ import au.org.ala.kvs.cache.ALAAttributionKVStoreFactory;
 import au.org.ala.kvs.client.ALACollectoryMetadata;
 import au.org.ala.pipelines.options.UUIDPipelineOptions;
 import au.org.ala.pipelines.util.VersionInfo;
+import au.org.ala.utils.ALAFsUtils;
 import au.org.ala.utils.CombinedYamlConfiguration;
 import au.org.ala.utils.ValidationUtils;
 import java.io.IOException;
@@ -60,6 +61,10 @@ public class ALAUUIDValidationPipeline {
   }
 
   public static void run(UUIDPipelineOptions options) throws IOException {
+
+    ALAFsUtils.deleteStaleBeamTempDirs(
+        HdfsConfigs.create(options.getHdfsSiteConfig(), options.getCoreSiteConfig()),
+        String.join("/", options.getTargetPath(), options.getDatasetId()));
 
     Pipeline p = Pipeline.create(options);
 

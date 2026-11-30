@@ -7,6 +7,7 @@ import au.org.ala.kvs.client.ALACollectoryMetadata;
 import au.org.ala.pipelines.common.ALARecordTypes;
 import au.org.ala.pipelines.options.UUIDPipelineOptions;
 import au.org.ala.pipelines.util.VersionInfo;
+import au.org.ala.utils.ALAFsUtils;
 import au.org.ala.utils.CombinedYamlConfiguration;
 import au.org.ala.utils.ValidationResult;
 import au.org.ala.utils.ValidationUtils;
@@ -96,6 +97,10 @@ public class ALAUUIDMintingPipeline {
   }
 
   public static void run(UUIDPipelineOptions options) throws Exception {
+
+    ALAFsUtils.deleteStaleBeamTempDirs(
+        HdfsConfigs.create(options.getHdfsSiteConfig(), options.getCoreSiteConfig()),
+        String.join("/", options.getTargetPath(), options.getDatasetId()));
 
     // delete metrics if it exists
     MetricsHandler.deleteMetricsFile(options);

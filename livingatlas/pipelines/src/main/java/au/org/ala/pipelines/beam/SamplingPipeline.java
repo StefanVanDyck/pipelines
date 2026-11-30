@@ -64,6 +64,10 @@ public class SamplingPipeline {
 
   public static void run(SamplingPipelineOptions options) throws Exception {
 
+    ALAFsUtils.deleteStaleBeamTempDirs(
+        HdfsConfigs.create(options.getHdfsSiteConfig(), options.getCoreSiteConfig()),
+        String.join("/", options.getTargetPath(), options.getDatasetId()));
+
     HdfsConfigs hdfsConfigs =
         HdfsConfigs.create(options.getHdfsSiteConfig(), options.getCoreSiteConfig());
 
@@ -206,7 +210,8 @@ public class SamplingPipeline {
         Objects.requireNonNull(layers).stream()
             .filter(
                 layer ->
-                    layer.getDt_added() != null && normalizeTimestamp(layer.getDt_added()) > lastSamplingTime)
+                    layer.getDt_added() != null
+                        && normalizeTimestamp(layer.getDt_added()) > lastSamplingTime)
             .map(l -> String.valueOf(l.getId()))
             .collect(Collectors.toList());
 

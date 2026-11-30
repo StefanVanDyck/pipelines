@@ -161,6 +161,45 @@ public class ALAFsUtils {
     }
   }
 
+  private static final String BEAM_TEMP_DIR_PREFIX = ".temp-beam-";
+  private static final long BEAM_TEMP_DIR_MAX_AGE_MS = java.time.Duration.ofHours(48).toMillis();
+
+  /**
+   * Deletes Beam temporary directories ({@code .temp-beam-*}) under rootPath whose newest file is
+   * older than 48 hours. Beam only removes them when the write finalizes, so a failed or killed
+   * step leaves them behind. The age limit keeps temp files of a write that is still running.
+   * Failures are logged and ignored: cleanup must never fail the step.
+   */
+  public static void deleteStaleBeamTempDirs(HdfsConfigs hdfsConfigs, String rootPath) {
+    try {
+      FileSystem fs = FileSystemFactory.getInstance(hdfsConfigs).getFs(rootPath);
+      Path root = createPath(rootPath);
+      if (!fs.exists(root)) {
+        return;
+      }
+      Map<Path, Long> newestFileByTempDir = new HashMap<>();
+      RemoteIterator<LocatedFileStatus> files = fs.listFiles(root, true);
+      while (files.hasNext()) {
+        LocatedFileStatus file = files.next();
+        for (Path dir = file.getPath().getParent(); dir != null; dir = dir.getParent()) {
+          if (dir.getName().startsWith(BEAM_TEMP_DIR_PREFIX)) {
+            newestFileByTempDir.merge(dir, file.getModificationTime(), Math::max);
+            break;
+          }
+        }
+      }
+      long cutoff = System.currentTimeMillis() - BEAM_TEMP_DIR_MAX_AGE_MS;
+      for (Map.Entry<Path, Long> entry : newestFileByTempDir.entrySet()) {
+        if (entry.getValue() < cutoff) {
+          log.info("Deleting stale Beam temp directory {}", entry.getKey());
+          fs.delete(entry.getKey(), true);
+        }
+      }
+    } catch (Exception e) {
+      log.warn("Failed to clean up Beam temp directories under {}", rootPath, e);
+    }
+  }
+
   /**
    * Removes a directory with content if the folder exists
    *

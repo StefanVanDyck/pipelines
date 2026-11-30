@@ -18,6 +18,7 @@ import au.org.ala.pipelines.transforms.ALATaxonomyTransform;
 import au.org.ala.pipelines.transforms.ALATemporalTransform;
 import au.org.ala.pipelines.transforms.LocationTransform;
 import au.org.ala.pipelines.util.VersionInfo;
+import au.org.ala.utils.ALAFsUtils;
 import au.org.ala.utils.ArchiveUtils;
 import au.org.ala.utils.CombinedYamlConfiguration;
 import au.org.ala.utils.ValidationUtils;
@@ -113,6 +114,10 @@ public class ALAVerbatimToInterpretedPipeline {
   }
 
   public static void run(ALAInterpretationPipelineOptions options) {
+
+    ALAFsUtils.deleteStaleBeamTempDirs(
+        HdfsConfigs.create(options.getHdfsSiteConfig(), options.getCoreSiteConfig()),
+        String.join("/", options.getTargetPath(), options.getDatasetId()));
 
     log.info("Pipeline has been started - {}", LocalDateTime.now());
     boolean verbatimAvroAvailable = ValidationUtils.isVerbatimAvroAvailable(options);
