@@ -292,9 +292,11 @@ public class ALAVerbatimToInterpretedPipeline {
         .apply("Write location to avro", locationTransform.write(pathFn));
 
     uniqueRecords
-        .apply("Check location transform condition", measurementOrFactTransform.check(types))
-        .apply("Interpret location", measurementOrFactTransform.interpret())
-        .apply("Write location to avro", measurementOrFactTransform.write(pathFn));
+        .apply(
+            "Check measurement or fact transform condition",
+            measurementOrFactTransform.check(types))
+        .apply("Interpret measurement or fact", measurementOrFactTransform.interpret())
+        .apply("Write measurement or fact to avro", measurementOrFactTransform.write(pathFn));
 
     log.info("Running the pipeline");
     PipelineResult result = p.run();
