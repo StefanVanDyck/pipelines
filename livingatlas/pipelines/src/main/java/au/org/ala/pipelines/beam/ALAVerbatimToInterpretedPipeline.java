@@ -137,10 +137,21 @@ public class ALAVerbatimToInterpretedPipeline {
     log.info("hdfsSiteConfig = " + hdfsConfigs.getHdfsSiteConfig());
     log.info("coreSiteConfig = " + hdfsConfigs.getCoreSiteConfig());
 
-    FsUtils.deleteInterpretIfExist(hdfsConfigs, targetPath, datasetId, attempt, CORE_TERM, types);
-
     ALAPipelinesConfig config =
         ALAPipelinesConfigFactory.getInstance(hdfsConfigs, options.getProperties()).get();
+
+    // Check the collectory before deleting anything: if it is unreachable, fail the step and keep
+    // the previous interpretation instead of wiping it and exiting successfully.
+    ALACollectoryMetadata m =
+        ALAAttributionKVStoreFactory.create(config).get(options.getDatasetId());
+    if (Objects.equals(m, ALACollectoryMetadata.EMPTY)) {
+      throw new IllegalStateException(
+          "Collectory metadata not available for "
+              + options.getDatasetId()
+              + ". Will not run interpretation");
+    }
+
+    FsUtils.deleteInterpretIfExist(hdfsConfigs, targetPath, datasetId, attempt, CORE_TERM, types);
 
     List<DateComponentOrdering> dateComponentOrdering =
         options.getDefaultDateFormat() == null
@@ -155,15 +166,6 @@ public class ALAVerbatimToInterpretedPipeline {
     log.info("Creating a pipeline from options");
 
     Pipeline p = Pipeline.create(options);
-
-    ALACollectoryMetadata m =
-        ALAAttributionKVStoreFactory.create(config).get(options.getDatasetId());
-    if (Objects.equals(m, ALACollectoryMetadata.EMPTY)) {
-      log.error(
-          "Collectory metadata no available for {}. Will not run interpretation",
-          options.getDatasetId());
-      return;
-    }
 
     ALAMetadataTransform metadataTransform =
         ALAMetadataTransform.builder()
