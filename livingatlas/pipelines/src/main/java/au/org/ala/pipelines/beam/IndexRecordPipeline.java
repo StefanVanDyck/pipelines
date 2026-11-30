@@ -298,15 +298,14 @@ public class IndexRecordPipeline {
         kpct.apply("Grouping objects", CoGroupByKey.create())
             .apply("Merging to Solr doc", alaSolrDoFn);
 
-    String outputPath =
-        options.getAllDatasetsInputPath()
-            + "/index-record/"
-            + options.getDatasetId()
-            + "/"
-            + options.getDatasetId();
+    String outputDir =
+        options.getAllDatasetsInputPath() + "/index-record/" + options.getDatasetId();
+    String outputPath = outputDir + "/" + options.getDatasetId();
 
-    // clean previous runs
-    ALAFsUtils.deleteIfExist(fs, outputPath);
+    // Clean previous runs. outputPath is only a shard filename prefix, so delete the whole
+    // directory: otherwise shards from a run with a different shard count survive and every
+    // record ends up in the Solr input twice.
+    ALAFsUtils.deleteIfExist(fs, outputDir);
 
     // write to AVRO file instead....
     indexRecordCollection.apply(
