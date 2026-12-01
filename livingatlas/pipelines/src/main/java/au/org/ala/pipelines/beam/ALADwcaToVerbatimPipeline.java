@@ -5,13 +5,18 @@ import au.org.ala.pipelines.util.VersionInfo;
 import au.org.ala.utils.ALAFsUtils;
 import au.org.ala.utils.ArchiveUtils;
 import au.org.ala.utils.CombinedYamlConfiguration;
+import au.org.ala.utils.GbifDownloadArchive;
 import au.org.ala.utils.ValidationUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Paths;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.beam.sdk.Pipeline;
 import org.apache.beam.sdk.PipelineResult;
@@ -107,6 +112,20 @@ public class ALADwcaToVerbatimPipeline {
     log.info("Input path: {}", inputPath);
     boolean isDir = Paths.get(inputPath).toFile().isDirectory();
 
+    if (Boolean.TRUE.equals(options.getGbifDownload())) {
+      if (isDir) {
+        log.warn("GBIF download {} is already extracted, loading it as is", inputPath);
+      } else {
+        inputPath =
+            GbifDownloadArchive.extractWithoutVerbatim(
+                    new File(inputPath), new File(tmpPath, "gbif-download"))
+                .getAbsolutePath();
+        isDir = true;
+      }
+    }
+
+    int numShards = numberOfShards(new File(inputPath));
+
     log.info("Input path is isDir {}", isDir);
     DwcaExtendedRecordIO.Read reader =
         isDir
@@ -118,7 +137,11 @@ public class ALADwcaToVerbatimPipeline {
 
     log.info("Write path: {}", targetPath);
     p.apply("Read from Darwin Core Archive", reader)
-        .apply("Write to avro", VerbatimTransform.create().write(targetPath));
+        .apply(
+            "Write to avro",
+            numShards > 1
+                ? VerbatimTransform.create().write(targetPath, numShards)
+                : VerbatimTransform.create().write(targetPath));
 
     log.info("Running the pipeline");
     PipelineResult result = p.run();
@@ -128,6 +151,38 @@ public class ALADwcaToVerbatimPipeline {
     saveCountersToTargetPathFile(options, result.metrics(), archiveProperties);
 
     log.info("Pipeline has been finished");
+  }
+
+  /** Uncompressed input per output file. The avro output is roughly a third of this. */
+  static final long INPUT_BYTES_PER_SHARD = 2L * 1024 * 1024 * 1024;
+
+  /**
+   * Number of verbatim avro files to write. A single file over 5 GiB cannot be moved into place on
+   * S3 (Beam's multipart copy fails with NoSuchUpload), so large inputs are split.
+   */
+  static int numberOfShards(File input) throws IOException {
+    long bytes;
+    if (input.isDirectory()) {
+      bytes = FileUtils.sizeOfDirectory(input);
+    } else {
+      bytes = 0;
+      try (ZipFile zip = new ZipFile(input)) {
+        Enumeration<? extends ZipEntry> entries = zip.entries();
+        while (entries.hasMoreElements()) {
+          long size = entries.nextElement().getSize();
+          if (size < 0) {
+            // unknown uncompressed size: assume the usual text compression ratio
+            bytes = input.length() * 10;
+            break;
+          }
+          bytes += size;
+        }
+      }
+    }
+    int shards = (int) Math.max(1, (bytes + INPUT_BYTES_PER_SHARD - 1) / INPUT_BYTES_PER_SHARD);
+    log.info(
+        "Input {} holds {} bytes uncompressed, writing {} verbatim file(s)", input, bytes, shards);
+    return shards;
   }
 
   public static void saveCountersToTargetPathFile(
