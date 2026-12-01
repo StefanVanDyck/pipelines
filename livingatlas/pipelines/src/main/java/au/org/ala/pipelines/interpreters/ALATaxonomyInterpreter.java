@@ -21,6 +21,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.gbif.api.vocabulary.InterpretationRemark;
 import org.gbif.api.vocabulary.OccurrenceIssue;
 import org.gbif.dwc.terms.DwcTerm;
+import org.gbif.dwc.terms.GbifTerm;
 import org.gbif.dwc.terms.Term;
 import org.gbif.kvs.KeyValueStore;
 import org.gbif.pipelines.core.utils.ModelUtils;
@@ -137,34 +138,18 @@ public class ALATaxonomyInterpreter {
       atr.setId(er.getId());
 
       if (kvStore != null) {
-        String genus = extractValue(er, DwcTerm.genus, defaults);
-        if (genus == null) {
-          genus = extractValue(er, DwcTerm.genericName, defaults);
+        String taxonID = matchOnTaxonID ? taxonIdToMatch(er, defaults) : null;
+        NameUsageMatch usageMatch = kvStore.get(nameSearch(er, defaults, hints, taxonID));
+        if (taxonID != null && !isEmpty(usageMatch) && !idMatchAgreesWithName(usageMatch, er)) {
+          // The ID resolved to a different taxon: it comes from another taxonomy than the name
+          // index (e.g. a GBIF backbone key looked up in a COL index). Match on names instead.
+          log.debug(
+              "Taxon ID {} of {} matched {}, which disagrees with its name; matching on name",
+              taxonID,
+              er.getId(),
+              usageMatch.getScientificName());
+          usageMatch = kvStore.get(nameSearch(er, defaults, hints, null));
         }
-        NameSearch.NameSearchBuilder builder = NameSearch.builder();
-        if (matchOnTaxonID) {
-          builder.taxonID(extractValue(er, DwcTerm.acceptedNameUsageID, defaults));
-        }
-        NameSearch matchRequest =
-            builder
-                .kingdom(extractValue(er, DwcTerm.kingdom, defaults))
-                .phylum(extractValue(er, DwcTerm.phylum, defaults))
-                .clazz(extractValue(er, DwcTerm.class_, defaults))
-                .order(extractValue(er, DwcTerm.order, defaults))
-                .family(extractValue(er, DwcTerm.family, defaults))
-                .genus(genus)
-                .scientificName(extractValue(er, DwcTerm.scientificName, defaults))
-                .rank(extractValue(er, DwcTerm.taxonRank, defaults))
-                .verbatimTaxonRank(extractValue(er, DwcTerm.verbatimTaxonRank, defaults))
-                .specificEpithet(extractValue(er, DwcTerm.specificEpithet, defaults))
-                .infraspecificEpithet(extractValue(er, DwcTerm.infraspecificEpithet, defaults))
-                .scientificNameAuthorship(
-                    extractValue(er, DwcTerm.scientificNameAuthorship, defaults))
-                .vernacularName(extractValue(er, DwcTerm.vernacularName, defaults))
-                .hints(hints)
-                .build();
-
-        NameUsageMatch usageMatch = kvStore.get(matchRequest);
         if (isEmpty(usageMatch)) {
           // happens when we get an empty response from the WS
           addIssue(atr, OccurrenceIssue.TAXON_MATCH_NONE);
@@ -287,6 +272,68 @@ public class ALATaxonomyInterpreter {
    * @param defaults Any defaults that apply to this value
    * @return The resulting value, or null for not found
    */
+  /**
+   * The taxon ID to look up. GBIF downloads carry GBIF's own match in gbif:acceptedTaxonKey, which
+   * is preferred over the publisher's dwc:acceptedNameUsageID.
+   */
+  static String taxonIdToMatch(ExtendedRecord er, Map<String, String> defaults) {
+    String gbifKey = extractValue(er, GbifTerm.acceptedTaxonKey, defaults);
+    return gbifKey != null ? gbifKey : extractValue(er, DwcTerm.acceptedNameUsageID, defaults);
+  }
+
+  /**
+   * Whether a match found by taxon ID has the same leading name part (genus, or the name of a
+   * higher taxon) as the record's own accepted or scientific name. Records without a name are
+   * trusted.
+   */
+  static boolean idMatchAgreesWithName(NameUsageMatch match, ExtendedRecord er) {
+    if (!"taxonIdMatch".equals(match.getMatchType())) {
+      return true;
+    }
+    String recordName = ModelUtils.extractValue(er, GbifTerm.acceptedScientificName);
+    if (recordName == null) {
+      recordName = ModelUtils.extractValue(er, DwcTerm.scientificName);
+    }
+    if (recordName == null || match.getScientificName() == null) {
+      return true;
+    }
+    return firstWord(recordName).equalsIgnoreCase(firstWord(match.getScientificName()));
+  }
+
+  private static String firstWord(String name) {
+    String trimmed = name.trim();
+    int space = trimmed.indexOf(' ');
+    return space < 0 ? trimmed : trimmed.substring(0, space);
+  }
+
+  private static NameSearch nameSearch(
+      ExtendedRecord er,
+      Map<String, String> defaults,
+      Map<String, List<String>> hints,
+      String taxonID) {
+    String genus = extractValue(er, DwcTerm.genus, defaults);
+    if (genus == null) {
+      genus = extractValue(er, DwcTerm.genericName, defaults);
+    }
+    return NameSearch.builder()
+        .taxonID(taxonID)
+        .kingdom(extractValue(er, DwcTerm.kingdom, defaults))
+        .phylum(extractValue(er, DwcTerm.phylum, defaults))
+        .clazz(extractValue(er, DwcTerm.class_, defaults))
+        .order(extractValue(er, DwcTerm.order, defaults))
+        .family(extractValue(er, DwcTerm.family, defaults))
+        .genus(genus)
+        .scientificName(extractValue(er, DwcTerm.scientificName, defaults))
+        .rank(extractValue(er, DwcTerm.taxonRank, defaults))
+        .verbatimTaxonRank(extractValue(er, DwcTerm.verbatimTaxonRank, defaults))
+        .specificEpithet(extractValue(er, DwcTerm.specificEpithet, defaults))
+        .infraspecificEpithet(extractValue(er, DwcTerm.infraspecificEpithet, defaults))
+        .scientificNameAuthorship(extractValue(er, DwcTerm.scientificNameAuthorship, defaults))
+        .vernacularName(extractValue(er, DwcTerm.vernacularName, defaults))
+        .hints(hints)
+        .build();
+  }
+
   protected static String extractValue(ExtendedRecord er, Term term, Map<String, String> defaults) {
     String value = ModelUtils.extractValue(er, term);
     if (value == null && defaults != null && !defaults.isEmpty()) {
