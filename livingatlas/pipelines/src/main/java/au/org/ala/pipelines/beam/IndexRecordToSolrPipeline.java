@@ -18,6 +18,7 @@ import au.org.ala.utils.ValidationUtils;
 import com.google.common.collect.ImmutableMap;
 import io.vavr.collection.Stream;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.beam.sdk.Pipeline;
@@ -151,10 +152,11 @@ public class IndexRecordToSolrPipeline {
                   new SimpleFunction<KV<String, IndexRecord>, KV<String, IndexRecord>>() {
                     @Override
                     public KV<String, IndexRecord> apply(KV<String, IndexRecord> input) {
-                      // add hash
-                      Random ran = new Random();
-                      // values 0 to numOfPartitions
-                      int x = ran.nextInt(numOfPartitions - 1);
+                      // salt: 0 to numOfPartitions - 1, matching the sample record copies
+                      int x =
+                          numOfPartitions > 1
+                              ? ThreadLocalRandom.current().nextInt(numOfPartitions)
+                              : 0;
                       String latLng =
                           StringUtils.isEmpty(input.getValue().getLatLng())
                               ? input
@@ -183,7 +185,27 @@ public class IndexRecordToSolrPipeline {
     log.info("Starting pipeline");
     pipeline.run(options).waitUntilFinish();
 
+    if (options.getOutputAvroToFilePath() == null && options.getSolrCommitAtEnd()) {
+      commit(options);
+    }
+
     log.info("Solr indexing pipeline complete");
+  }
+
+  /**
+   * Hard commit and open a new searcher, so the documents are visible without relying on the
+   * collection's autoSoftCommit (which can then be disabled for bulk loads).
+   */
+  private static void commit(SolrPipelineOptions options) {
+    log.info("Committing collection {}", options.getSolrCollection());
+    try (CloudSolrClient client =
+        new CloudSolrClient.Builder(ImmutableList.of(options.getZkHost()), Optional.empty())
+            .build()) {
+      client.commit(options.getSolrCollection(), true, true);
+    } catch (Exception e) {
+      throw new PipelinesException(
+          "Unable to commit collection " + options.getSolrCollection() + ": " + e.getMessage());
+    }
   }
 
   @NotNull

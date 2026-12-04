@@ -19,10 +19,18 @@ public interface SolrPipelineOptions extends IndexingPipelineOptions, S3Options 
   void setZkHost(String zkHosts);
 
   @Description("SOLR batch size")
-  @Default.Integer(500)
+  @Default.Integer(2000)
   Integer getSolrBatchSize();
 
   void setSolrBatchSize(Integer solrBatchSize);
+
+  @Description(
+      "Hard commit the collection (opening a new searcher) once all documents are written, so "
+          + "visibility does not depend on the collection's autoSoftCommit")
+  @Default.Boolean(true)
+  Boolean getSolrCommitAtEnd();
+
+  void setSolrCommitAtEnd(Boolean solrCommitAtEnd);
 
   @Description("SOLR max retry attempts")
   @Default.Integer(10)
